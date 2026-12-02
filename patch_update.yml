@@ -1,6 +1,6 @@
 ---
 - name: Apply OS Security Updates
-  hosts: hmcapp
+  hosts: 10.118.130.108
   become: yes
   remote_user: readmi
   tasks:

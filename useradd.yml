@@ -1,6 +1,6 @@
 ---
-- name: depoly new hosts
-  hosts: 10.117.221.64
+- name: create new users
+  hosts: hmcapp
   remote_user: readmi
   become: true
   vars_files:
@@ -12,9 +12,14 @@
         state: present
 
         groups: wheel
-        password: "{{ USER_PW|password_hash('sha512') }}"
+        password: "{{ ACER_PW|password_hash('sha512') }}"
       loop:  
-        - bttech-yichung
-        - bttech-peilun-ngcm
-        - bttech-adam
+        - acer-anthony
+        - acer-jary
+        - acer-terri
+        - acer-penny
+        - acer-forever
+        - acer-jill
+        - acer-eric
+        - acer-andy
 
