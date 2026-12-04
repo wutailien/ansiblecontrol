@@ -1,6 +1,6 @@
 ---
 - name: Apply OS Security Updates
-  hosts: linux
+  hosts: radius
   become: yes
   remote_user: readmi
   tasks:
