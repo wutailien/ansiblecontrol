@@ -1,7 +1,7 @@
 ---
-- name: depoly new hosts
-  hosts: proxy
-  remote_user: tailien
+- name: create readmi user
+  hosts: 10.118.130.165
+  remote_user: root
   become: true
   vars:
     USER: readmi

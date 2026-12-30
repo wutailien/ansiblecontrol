@@ -1,0 +1,65 @@
+---
+- name: 修補 Apache HTTP Server 重大漏洞 (CVE-2026-137827 / 130807 / 121991)
+  hosts: cve_httpd
+  remote_user: readmi
+  become: true
+  gather_facts: false
+  vars:
+    cve_pattern: "CVE-2026-137827|CVE-2026-130807|CVE-2026-121991"
+
+  tasks:
+    # ---------------------------------------------------------
+    # 階段一：修補前盤點（所有主機皆執行）
+    # ---------------------------------------------------------
+    - name: 盤點是否安裝 httpd 或 apache 相關套件
+      ansible.builtin.shell: rpm -qa | grep -iE "httpd|apache" || true
+      register: rpm_apache_before
+      changed_when: false
+
+    - name: 盤點是否運行 Apache 行程
+      ansible.builtin.shell: ps aux | grep -iE "[h]ttpd|[a]pache" || true
+      register: ps_apache_before
+      changed_when: false
+
+    - name: 盤點是否監聽 80/443 埠
+      ansible.builtin.shell: ss -tlnp | grep -E ":80\b|:443\b" || true
+      register: port_apache_before
+      changed_when: false
+
+    - name: 顯示修補前盤點摘要
+      ansible.builtin.debug:
+        msg:
+          - "主機: {{ inventory_hostname }}"
+          - "已安裝套件: {{ rpm_apache_before.stdout_lines | default(['無']) }}"
+          - "運行中行程: {{ ps_apache_before.stdout_lines | default(['無']) }}"
+          - "80/443 監聽: {{ port_apache_before.stdout_lines | default(['無']) }}"
+
+    # ---------------------------------------------------------
+    # 階段四：修補後驗證（稽核佐證用）
+    # ---------------------------------------------------------
+    - name: 驗證修補後 httpd 套件狀態
+      ansible.builtin.shell: rpm -q httpd 2>&1 || true
+      register: rpm_httpd_after
+      changed_when: false
+
+    - name: 若仍有安裝 httpd，檢查 changelog 是否包含指定 CVE
+      ansible.builtin.shell: |
+        rpm -q --changelog httpd | grep -E "{{ cve_pattern }}" || echo "changelog 未列出指定 CVE"
+      register: cve_changelog
+      changed_when: false
+      when: "'is not installed' not in rpm_httpd_after.stdout"
+
+    - name: 若仍有安裝 httpd，檢查是否還有未套用的安全更新
+      ansible.builtin.shell: |
+        dnf check-update --security httpd || true
+      register: sec_update_check
+      changed_when: false
+      when: "'is not installed' not in rpm_httpd_after.stdout"
+
+    - name: 輸出最終驗證結果
+      ansible.builtin.debug:
+        msg:
+          - "=== {{ inventory_hostname }} 最終狀態 ==="
+          - "httpd 套件: {{ rpm_httpd_after.stdout }}"
+          - "CVE 修補紀錄: {{ cve_changelog.stdout_lines if (cve_changelog is defined and cve_changelog.stdout_lines is defined) else '不適用（未安裝 httpd）' }}"
+          - "剩餘安全更新: {{ sec_update_check.stdout_lines if (sec_update_check is defined and sec_update_check.stdout_lines is defined) else '不適用（未安裝 httpd）' }}"
