@@ -1,0 +1,42 @@
+---
+- name: 批次更新 Samba 相關套件至 4.24.5-3.el9_9 (CVE-2026-120972 / CVE-2026-110538)
+  hosts: cve_samba
+  become: true
+  remote_user: readmi
+  gather_facts: false
+
+  tasks:
+    - name: 升級已安裝的 Samba / libsmbclient / libwbclient 套件
+      ansible.builtin.shell: |
+        dnf upgrade -y "samba*" libsmbclient libwbclient
+      register: upgrade_res
+
+    - name: 驗證更新後套件版本
+      ansible.builtin.shell: |
+        rpm -qa | grep -iE "samba|libsmb|libwb" | sort || true
+      register: after_pkgs
+      changed_when: false
+
+    - name: 檢查 RPM changelog 是否已列出 CVE
+      ansible.builtin.shell: |
+        rpm -q --changelog samba-common 2>/dev/null | grep -E "CVE-2026-120972|CVE-2026-110538" || echo "changelog 未直接列出 CVE"
+      register: cve_check
+      changed_when: false
+
+    - name: 檢查 smb / nmb / winbind 服務狀態
+      ansible.builtin.shell: |
+        for svc in smb nmb winbind; do
+          echo "$svc: $(systemctl is-active "$svc" 2>/dev/null || echo "inactive")"
+        done
+      register: svc_check
+      changed_when: false
+
+    - name: 輸出更新後驗證摘要
+      ansible.builtin.debug:
+        msg:
+          - "=========================================="
+          - "主機: {{ inventory_hostname }}"
+          - "更新後套件: {{ after_pkgs.stdout_lines }}"
+          - "CVE 查核: {{ cve_check.stdout_lines }}"
+          - "服務狀態: {{ svc_check.stdout_lines }}"
+          - "=========================================="

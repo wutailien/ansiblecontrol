@@ -1,0 +1,87 @@
+---
+- name: 唯讀盤點 Samba 相關套件、服務與漏洞狀態 (CVE-2026-120972 / CVE-2026-110538)
+  hosts: cve_samba
+  remote_user: readmi
+  become: true
+  gather_facts: false
+  vars:
+    cve_pattern: "CVE-2026-120972|CVE-2026-110538"
+
+  tasks:
+    # ---------------------------------------------------------
+    # 1. 檢查安裝了哪些 Samba / libsmb / libwb 套件
+    # ---------------------------------------------------------
+    - name: 盤點已安裝的 Samba 相關套件
+      ansible.builtin.shell: |
+        rpm -qa | grep -iE "samba|libsmb|libwb" | sort || true
+      register: samba_pkgs
+      changed_when: false
+
+    # ---------------------------------------------------------
+    # 2. 檢查是否有運行 smb / nmb / winbind 服務
+    # ---------------------------------------------------------
+    - name: 檢查 smb / nmb / winbind 服務狀態
+      ansible.builtin.shell: |
+        for svc in smb nmb winbind; do
+          status=$(systemctl is-active "$svc" 2>/dev/null || echo "not-found/inactive")
+          echo "$svc: $status"
+        done
+      register: samba_svcs
+      changed_when: false
+
+    # ---------------------------------------------------------
+    # 3. 檢查是否有監聽 445 / 139 埠
+    # ---------------------------------------------------------
+    - name: 檢查是否監聽 SMB 埠 (445 / 139)
+      ansible.builtin.shell: |
+        ss -tlnp | grep -E ":445\b|:139\b" || true
+      register: samba_ports
+      changed_when: false
+
+    # ---------------------------------------------------------
+    # 4. 若有安裝 samba-common 或 samba-libs，檢查 changelog 是否已含 CVE
+    # ---------------------------------------------------------
+    - name: 檢查 RPM changelog 是否已包含 CVE 修補紀錄
+      ansible.builtin.shell: |
+        found=""
+        for pkg in samba-common samba-libs samba; do
+          if rpm -q "$pkg" >/dev/null 2>&1; then
+            hit=$(rpm -q --changelog "$pkg" | grep -E "{{ cve_pattern }}" || true)
+            if [ -n "$hit" ]; then
+              found="${found}${pkg}: ${hit}\n"
+            fi
+          fi
+        done
+        if [ -z "$found" ]; then
+          echo "changelog 未列出指定 CVE"
+        else
+          printf "%b" "$found"
+        fi
+      register: samba_changelog
+      changed_when: false
+      when: samba_pkgs.stdout != ""
+
+    # ---------------------------------------------------------
+    # 5. 檢查套件庫是否有可用的安全更新（唯讀，不會更新）
+    # ---------------------------------------------------------
+    - name: 檢查是否有未套用的 Samba 相關安全更新
+      ansible.builtin.shell: |
+        dnf check-update --security "samba*" libsmbclient libwbclient 2>/dev/null || true
+      register: samba_sec_updates
+      changed_when: false
+      when: samba_pkgs.stdout != ""
+
+    # ---------------------------------------------------------
+    # 6. 輸出整齊的盤點摘要（方便截圖或存檔給稽核）
+    # ---------------------------------------------------------
+    - name: 輸出 Samba 狀態盤點報告
+      ansible.builtin.debug:
+        msg:
+          - "=========================================="
+          - "主機: {{ inventory_hostname }}"
+          - "已安裝套件: {{ samba_pkgs.stdout_lines if (samba_pkgs.stdout_lines | length > 0) else ['無安裝任何 Samba 相關套件'] }}"
+          - "服務狀態: {{ samba_svcs.stdout_lines }}"
+          - "監聽 445/139 埠: {{ samba_ports.stdout_lines if (samba_ports.stdout_lines | length > 0) else ['無監聽'] }}"
+          - "CVE 修補紀錄: {{ samba_changelog.stdout_lines if (samba_changelog is defined and samba_changelog.stdout_lines is defined) else ['不適用（未安裝套件）'] }}"
+          - "可用安全更新: {{ samba_sec_updates.stdout_lines if (samba_sec_updates is defined and samba_sec_updates.stdout_lines is defined and (samba_sec_updates.stdout_lines | length > 0)) else ['無待更新或未安裝套件'] }}"
+          - "=========================================="

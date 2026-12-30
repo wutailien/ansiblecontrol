@@ -1,0 +1,22 @@
+---
+- name: Collect Samba CVE and package evidence per host
+  hosts: cve_samba
+  become: true
+  remote_user: readmi
+  gather_facts: false
+
+  tasks:
+    - name: Run Samba verification command
+      ansible.builtin.shell: |
+        set -o pipefail
+        cves="CVE-2026-120972|CVE-2026-110538"
+        rpm -q --changelog samba-common 2>/dev/null | grep -E "$cves" || true
+        rpm -qa | grep -iE "samba|libsmb|libwb" | sort
+      args:
+        executable: /bin/bash
+      register: cmd_out
+      changed_when: false
+
+    - name: Show host output
+      ansible.builtin.debug:
+        msg: "{{ cmd_out.stdout_lines }}"

@@ -1,0 +1,50 @@
+---
+- name: 唯讀查核 RHSA-2026:121099 / 121289 / 121100 狀態
+  hosts: cve_samba
+  remote_user: readmi
+  become: true
+  gather_facts: false
+  vars:
+    rhsa_list:
+      - "RHSA-2026:121099"
+      - "RHSA-2026:121289"
+      - "RHSA-2026:121100"
+
+  tasks:
+    - name: 查詢已安裝之 Advisory 清單
+      ansible.builtin.shell: |
+        {% for r in rhsa_list %}
+        out=$(dnf updateinfo list --installed "{{ r }}" 2>/dev/null || true)
+        echo "{{ r }} => ${out:-未在已安裝清單}"
+        {% endfor %}
+      register: rhsa_installed
+      changed_when: false
+
+    - name: 查詢各 Advisory 摘要資訊
+      ansible.builtin.shell: |
+        {% for r in rhsa_list %}
+        echo "--- {{ r }} ---"
+        dnf updateinfo info "{{ r }}" 2>/dev/null \
+          | grep -E "Update ID|Type|Updated|CVE|Synopsis" \
+          || echo "查無此 Advisory"
+        {% endfor %}
+      register: rhsa_info
+      changed_when: false
+
+    - name: 交叉驗證 samba-common changelog 與套件版本
+      ansible.builtin.shell: |
+        rpm -qa | grep -iE "samba|libsmb|libwb" | sort || true
+        echo "--- changelog ---"
+        rpm -q --changelog samba-common 2>/dev/null \
+          | grep -E "CVE-2026-120972|CVE-2026-120378|CVE-2026-126983|CVE-2026-110538" \
+          || echo "無 CVE 紀錄"
+      register: pkg_verify
+      changed_when: false
+
+    - name: 輸出 RHSA 查核結果
+      ansible.builtin.debug:
+        msg:
+          - "主機: {{ inventory_hostname }}"
+          - "RHSA 安裝狀態: {{ rhsa_installed.stdout_lines }}"
+          - "RHSA 資訊: {{ rhsa_info.stdout_lines }}"
+          - "套件與 CVE 驗證: {{ pkg_verify.stdout_lines }}"
